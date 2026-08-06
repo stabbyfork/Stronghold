@@ -168,7 +168,7 @@ export namespace Data {
 				);
 			} catch {
 				throw new Errors.NotAllowedError(
-					`Could not add some roles ${added.map((r) => roleMention(r.roleId)).join(', ')} to ${userMention(user.userId)}. Perhaps the bot is missing the \`Manage Roles\` permission or the roles are higher than the bot's highest role?`,
+					`Could not add some roles ${added.map((r) => roleMention(r.roleId)).join(', ')} to ${userMention(user.userId)}. Perhaps the bot is missing the \`Manage Roles\` permission or the roles are higher than the bot's highest role?\nMaybe one/several of the ranks ${added.map((r) => r.name).join(', ')} is/are connected to a deleted role?`,
 				);
 			}
 
@@ -271,7 +271,14 @@ export namespace Data {
 		await user.save({ transaction: transaction });
 
 		if (member) {
-			await member.roles.add(bestRank.roleId, 'Promoted to new rank.');
+			try {
+				await member.roles.add(bestRank.roleId, 'Promoted to new rank.');
+			} catch {
+				throw new Errors.NotAllowedError(
+					`Could not add role ${roleMention(bestRank.roleId)} to ${userMention(user.userId)}. Perhaps the bot is missing the \`Manage Roles\` permission or the role is higher than the bot's highest role? Maybe the rank ${bestRank.name} is connected to a deleted role?`,
+				);
+			}
+
 			if (currentRank) await member.roles.remove(currentRank.roleId, 'Promoted to new rank.');
 		}
 		Logging.log({

@@ -38,7 +38,7 @@ import { Logging } from '../../utils/loggingUtils.js';
 import { Permission, PermissionBits } from '../../utils/permissionsUtils.js';
 import { getOption } from '../../utils/subcommandsUtils.js';
 import { Usages, UsageScope } from '../../utils/usageLimitsUtils.js';
-const { buildUrl } = urlBuilder;
+const buildUrl = urlBuilder;
 
 const enum RoleNames {
 	InSession = 'In Session',

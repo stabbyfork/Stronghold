@@ -21,7 +21,7 @@ import { Debug } from './utils/errorsUtils.js';
 import { ProxyCommand } from './models/proxyCommand.js';
 import { Environment } from './types/envTypes.js';
 import { RoleData } from './models/roleData.js';
-import { RoleGroup } from './models/roleGroup.js';
+import { RoleGroup, RoleGroupAssociations } from './models/roleGroup.js';
 import { initialiseModels } from './models/initModels.js';
 import { ENV } from './env.js';
 import { Logging } from './utils/loggingUtils.js';
@@ -188,7 +188,7 @@ export namespace Data {
 		const ranks = await Data.models.Rank.findAll({
 			where: { guildId, pointsRequired: { [Op.lte]: userPoints }, stackable: false },
 			order: [['pointsRequired', 'DESC']],
-			include: [RankAssociations.RankUsage],
+			include: [RankAssociations.RankUsage, RankAssociations.RequiredRoles],
 			transaction,
 		});
 
@@ -198,6 +198,23 @@ export namespace Data {
 		// 2. Pick the best available rank
 		for (let i = 0; i < ranks.length; i++) {
 			const rank = ranks[i];
+			const requiredRoleGroup = rank.requiredRoles;
+			if (requiredRoleGroup) {
+				const requiredRoles = await requiredRoleGroup.getRoles({ transaction });
+				if (!requiredRoles || requiredRoles.length === 0) {
+					throw new Errors.DatabaseError(
+						`Rank ${rank.name} has a required role group ${requiredRoleGroup.name} that doesn't exist or has no roles`,
+					);
+				}
+				if (rank.requiredRolesType === 'all' || !rank.requiredRolesType) {
+					const hasAllRoles = requiredRoles.every((role) => member.roles.cache.has(role.roleId));
+					if (!hasAllRoles) continue;
+				}
+				if (rank.requiredRolesType === 'any') {
+					const hasAnyRole = requiredRoles.some((role) => member.roles.cache.has(role.roleId));
+					if (!hasAnyRole) continue;
+				}
+			}
 			if (rank.userLimit === 0) continue;
 			const usage = rank.rankUsage?.userCount ?? 0;
 			if (rank.userLimit !== -1 && usage >= rank.userLimit) continue;
@@ -240,7 +257,7 @@ export namespace Data {
 		const [usageRow] = await Data.models.RankUsage.findOrCreate({
 			where: { rankId: bestRank.rankId },
 			defaults: { rankId: bestRank.rankId, userCount: 0 },
-			transaction: transaction,
+			transaction,
 			lock: transaction.LOCK.UPDATE,
 		});
 
@@ -253,22 +270,22 @@ export namespace Data {
 		if (user.mainRankId) {
 			const oldUsage = await Data.models.RankUsage.findOne({
 				where: { rankId: user.mainRankId },
-				transaction: transaction,
+				transaction,
 				lock: transaction.LOCK.UPDATE,
 			});
 			if (oldUsage) {
 				oldUsage.userCount = Math.max(0, oldUsage.userCount - 1);
-				await oldUsage.save({ transaction: transaction });
+				await oldUsage.save({ transaction });
 			}
 		}
 
 		// 7. Increment new rank usage
 		usageRow.userCount += 1;
-		await usageRow.save({ transaction: transaction });
+		await usageRow.save({ transaction });
 
 		// 8. Update user rank
-		user.setMainRank(bestRank, { transaction });
-		await user.save({ transaction: transaction });
+		await user.save({ transaction });
+		await user.setMainRank(bestRank, { transaction });
 
 		if (member) {
 			try {
@@ -308,9 +325,24 @@ export namespace Data {
 		if (t) {
 			return await _promoteUser(user, t);
 		} else {
-			await mainDb.transaction(async (t) => {
-				return await _promoteUser(user, t);
-			});
+			try {
+				return await mainDb.transaction(async (t) => {
+					return await _promoteUser(user, t);
+				});
+			} catch (e) {
+				Logging.log({
+					logType: Logging.Type.Error,
+					extents: [GuildFlag.LogErrors],
+					data: { guildId: user.guildId },
+					formatData: {
+						msg: `Failed to promote user ${userMention(user.userId)} (${user.userId}).`,
+						action: 'Rank promotion',
+						cause: e instanceof Error ? e.message : String(e),
+						userId: user.userId,
+					},
+				});
+				return e;
+			}
 		}
 	}
 	/*export async function nextRank(user: User, transaction?: Transaction) {

@@ -235,6 +235,23 @@ export default createCommand<{}, 'ranking'>({
 								.setDescription('Role to use instead of creating a new one')
 								.setRequired(false),
 						)
+						.addStringOption((option) =>
+							option
+								.setName('required_roles')
+								.setDescription('Name of role group containing required roles. Default = none')
+								.setRequired(false)
+								.setMaxLength(200),
+						)
+						.addStringOption((option) =>
+							option
+								.setName('required_roles_type')
+								.setDescription('How required roles should be checked. Default = all')
+								.setRequired(false)
+								.addChoices(
+									{ name: 'All required roles', value: 'all' },
+									{ name: 'Any required role', value: 'any' },
+								),
+						)
 						.addIntegerOption((option) =>
 							option
 								.setName('limit')
@@ -295,6 +312,24 @@ export default createCommand<{}, 'ranking'>({
 						)
 						.addBooleanOption((option) =>
 							option.setName('stackable').setDescription('Whether this rank can be stacked'),
+						)
+						.addStringOption((option) =>
+							option
+								.setName('required_roles')
+								.setDescription('Name of role group containing required roles. Default = none')
+								.setRequired(false)
+								.setMaxLength(200)
+								.setAutocomplete(true),
+						)
+						.addStringOption((option) =>
+							option
+								.setName('required_roles_type')
+								.setDescription('How required roles should be checked. Default = all')
+								.setRequired(false)
+								.addChoices(
+									{ name: 'All required roles', value: 'all' },
+									{ name: 'Any required role', value: 'any' },
+								),
 						),
 				)
 				.addSubcommand((cmd) =>
@@ -503,6 +538,7 @@ export default createCommand<{}, 'ranking'>({
 			edit: autocompRankName,
 			in: autocompRankName,
 			remove: autocompRankName,
+			add: autocompRoleGroupName,
 		},
 		groups: {
 			delete: autocompRoleGroupName,

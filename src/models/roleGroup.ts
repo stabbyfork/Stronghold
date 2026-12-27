@@ -1,6 +1,7 @@
 import {
 	CreationOptional,
 	DataTypes,
+	HasManyGetAssociationsMixin,
 	HasManySetAssociationsMixin,
 	InferAttributes,
 	InferCreationAttributes,
@@ -10,10 +11,12 @@ import {
 } from 'sequelize';
 import { RoleData } from './roleData.js';
 import { User } from './user.js';
+import { Rank } from './rank.js';
 
 export enum RoleGroupAssociations {
 	Roles = 'roles',
 	Users = 'users',
+	RankRequireds = 'rankRequireds',
 }
 
 export class RoleGroup extends Model<InferAttributes<RoleGroup>, InferCreationAttributes<RoleGroup>> {
@@ -32,9 +35,13 @@ export class RoleGroup extends Model<InferAttributes<RoleGroup>, InferCreationAt
 	declare roles?: NonAttribute<RoleData[]>;
 
 	declare setRoles: HasManySetAssociationsMixin<RoleData, RoleData['id']>;
+	declare getRoles: HasManyGetAssociationsMixin<RoleData>;
 
 	/** Associated in {@link User} */
 	declare users?: NonAttribute<User[]>;
+
+	/** Associated in {@link Rank} */
+	declare rankRequireds?: NonAttribute<Rank[]>;
 
 	declare createdAt: CreationOptional<Date>;
 	declare updatedAt: CreationOptional<Date>;
@@ -61,5 +68,6 @@ export function initRoleGroupModel(sequelize: Sequelize) {
 	return () => {
 		RoleGroup.belongsToMany(User, { as: RoleGroupAssociations.Users, through: 'UserRoleGroups' });
 		RoleGroup.belongsToMany(RoleData, { as: RoleGroupAssociations.Roles, through: 'RoleGroupRoles' });
+		RoleGroup.belongsToMany(Rank, { as: RoleGroupAssociations.RankRequireds, through: 'RoleGroupRanks' });
 	};
 }

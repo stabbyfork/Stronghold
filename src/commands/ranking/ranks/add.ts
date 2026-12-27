@@ -2,7 +2,7 @@ import { Op } from 'sequelize';
 import { ChatInputCommandInteraction, GuildMember, MessageFlags, roleMention } from 'discord.js';
 import { commandOptions } from '../../../cmdOptions.js';
 import { Data } from '../../../data.js';
-import { Rank } from '../../../models/rank.js';
+import { Rank, RequiredRolesType } from '../../../models/rank.js';
 import { ErrorReplies } from '../../../types/errors.js';
 import { defaultEmbed } from '../../../utils/discordUtils.js';
 import { constructError, reportErrorToUser } from '../../../utils/errorsUtils.js';
@@ -11,6 +11,7 @@ import { hasPermissions, Permission } from '../../../utils/permissionsUtils.js';
 import { getOption, reportErrorIfNotSetup } from '../../../utils/subcommandsUtils.js';
 import { client } from '../../../client.js';
 import { CacheUtils } from '../../../utils/cacheUtils.js';
+import { RoleGroup, RoleGroupAssociations } from '../../../models/roleGroup.js';
 
 export default async (interaction: ChatInputCommandInteraction, args: typeof commandOptions.ranking.ranks.add) => {
 	if (!(await reportErrorIfNotSetup(interaction))) return;
@@ -31,6 +32,8 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 	const existing = getOption(interaction, args, 'existing_role');
 	const stack = getOption(interaction, args, 'stackable') ?? false;
 	const showInRanking = getOption(interaction, args, 'show_in_ranking') ?? true;
+	const requiredRoleGroupName = getOption(interaction, args, 'required_roles');
+	const requiredRolesType = getOption(interaction, args, 'required_roles_type') as RequiredRolesType | null;
 	if (!existing && !name) {
 		await reportErrorToUser(interaction, 'You must either provide a name OR an existing role.', true);
 		return;
@@ -78,6 +81,22 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 		);
 		return;
 	}
+	let requiredRoleGroup: RoleGroup | null = null;
+	if (requiredRoleGroupName) {
+		const roleGroup = await Data.models.RoleGroup.findOne({
+			where: { guildId: guild.id, name: requiredRoleGroupName },
+			include: [RoleGroupAssociations.Roles],
+		});
+		requiredRoleGroup = roleGroup;
+		if (!roleGroup) {
+			await reportErrorToUser(
+				interaction,
+				constructError([ErrorReplies.RoleGroupNotFound], requiredRoleGroupName),
+				true,
+			);
+			return;
+		}
+	}
 
 	const roleId = existing
 		? existing.id
@@ -109,11 +128,13 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 					stackable: stack,
 					roleId,
 					showInRanking,
+					requiredRolesType: requiredRolesType ?? undefined,
 				},
 				{
 					transaction,
 				},
 			);
+			createdRank.setRequiredRoles(requiredRoleGroup ?? undefined, { transaction });
 		} catch (e) {
 			if (!existing) {
 				await guild.roles.delete(roleId);
@@ -151,7 +172,7 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 				.setTitle('Rank added')
 				.setColor('Green')
 				.setDescription(
-					`Added rank ${roleMention((createdRank as Rank).roleId)} (${(createdRank as Rank).roleId}). You may change the role colour in the server's roles menu.${pointsReq === 0 ? '\n\nNote: This rank has 0 points required, so might not be given to everyone immediately. Use /ranking promote to force everyone eligible to receive the rank.' : ''}`,
+					`Added rank ${roleMention((createdRank as Rank).roleId)} (${(createdRank as Rank).roleId}). You may change the role colour in the server's roles menu.${requiredRoleGroup && requiredRoleGroup.roles ? ` Required roles: ${requiredRoleGroup.roles.map((r) => roleMention(r.roleId)).join(', ')}.` : ''}${pointsReq === 0 ? '\n\nNote: This rank has 0 points required, but it might not be given to everyone immediately. Use /ranking promote to force everyone eligible to receive the rank.' : ''}`,
 				),
 		],
 		flags: MessageFlags.Ephemeral,

@@ -8,8 +8,9 @@ import { hasPermissions, Permission } from '../../../utils/permissionsUtils.js';
 import { getOption, reportErrorIfNotSetup } from '../../../utils/subcommandsUtils.js';
 import { Logging } from '../../../utils/loggingUtils.js';
 import { Op } from 'sequelize';
-import { RankAssociations } from '../../../models/rank.js';
+import { RankAssociations, RequiredRolesType } from '../../../models/rank.js';
 import { GuildFlag } from '../../../utils/guildFlagsUtils.js';
+import { RoleGroup } from '../../../models/roleGroup.js';
 
 export default async (interaction: ChatInputCommandInteraction, args: typeof commandOptions.ranking.ranks.edit) => {
 	if (!(await reportErrorIfNotSetup(interaction))) return;
@@ -38,6 +39,8 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 	const newPoints = getOption(interaction, args, 'points');
 	const showInRanking = getOption(interaction, args, 'show_in_ranking');
 	const stackable = getOption(interaction, args, 'stackable');
+	const requiredRolesType = getOption(interaction, args, 'required_roles_type') as RequiredRolesType | null;
+	const requiredRoleGroupName = getOption(interaction, args, 'required_roles');
 	const usersInRank = (
 		await Data.models.User.findAll({
 			where: {
@@ -78,6 +81,20 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 					}
 				}
 			}
+			let requiredRoleGroup: RoleGroup | null = null;
+			if (requiredRoleGroupName) {
+				requiredRoleGroup = await Data.models.RoleGroup.findOne({
+					where: { guildId: guild.id, name: requiredRoleGroupName },
+				});
+				if (!requiredRoleGroup) {
+					await reportErrorToUser(
+						interaction,
+						constructError([ErrorReplies.RoleGroupNotFound], requiredRoleGroupName),
+						true,
+					);
+					throw new Errors.ExpectedError('Required role group not found');
+				}
+			}
 			await rank.update(
 				{
 					name: newName ?? rank.name,
@@ -85,9 +102,13 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 					userLimit: newLimit ?? rank.userLimit,
 					showInRanking: showInRanking ?? rank.showInRanking,
 					stackable: stackable ?? rank.stackable,
+					requiredRolesType: requiredRolesType ?? rank.requiredRolesType,
 				},
 				{ transaction },
 			);
+			if (requiredRoleGroup) {
+				await rank.setRequiredRoles(requiredRoleGroup, { transaction });
+			}
 			const role = guild.roles.cache.get(rank.roleId) ?? (await guild.roles.fetch(rank.roleId));
 			if (role && newName) {
 				await role.setName(newName, `Renamed by /ranking ranks edit, by: ${interaction.user.id}`);

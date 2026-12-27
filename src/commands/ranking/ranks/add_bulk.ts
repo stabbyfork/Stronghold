@@ -10,6 +10,8 @@ import { hasPermissions, Permission } from '../../../utils/permissionsUtils.js';
 import { getOption, reportErrorIfNotSetup } from '../../../utils/subcommandsUtils.js';
 import { Logging } from '../../../utils/loggingUtils.js';
 import { CacheUtils } from '../../../utils/cacheUtils.js';
+import { RoleGroup } from '../../../models/roleGroup.js';
+import { RequiredRolesType } from '../../../models/rank.js';
 
 const ajv = new Ajv();
 
@@ -21,6 +23,8 @@ interface RankData {
 	color?: string;
 	stack?: boolean;
 	show_in_ranking?: boolean;
+	required_roles?: string;
+	required_roles_type?: RequiredRolesType;
 }
 
 const schema = {
@@ -59,10 +63,30 @@ const schema = {
 				type: 'boolean',
 				description: 'If true, the rank will be shown in point leaderboards',
 			},
+			required_roles: {
+				type: 'string',
+				description: 'Name of the role group, the roles of which are required to earn this rank',
+			},
+			required_roles_type: {
+				type: 'string',
+				description:
+					'If "any", any of the roles in the required_roles group are sufficient. If "all", all of them are required.',
+				enum: ['any', 'all'],
+			},
 		},
 		additionalProperties: false,
 	},
-} as const;
+} as const satisfies {
+	type: 'array';
+	items: {
+		type: 'object';
+		required: ['points'];
+		properties: {
+			[K in keyof RankData]: { type: string; description: string; maxLength?: number; enum?: string[] };
+		};
+		additionalProperties: false;
+	};
+};
 
 export default async (interaction: ChatInputCommandInteraction, args: typeof commandOptions.ranking.ranks.add_bulk) => {
 	if (!(await reportErrorIfNotSetup(interaction))) return;
@@ -174,6 +198,8 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 				const stackable = rank.stack ?? false;
 				const color = rank.color as keyof typeof Colors | undefined | `#${string}`;
 				const showInRanking = rank.show_in_ranking ?? true;
+				const requiredRoleGroupName = rank.required_roles;
+				const requiredRolesType = rank.required_roles_type;
 				if (!existingId && !name) {
 					await interaction.reply({
 						embeds: [
@@ -269,7 +295,22 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 						reason: `Renamed by /ranking ranks add_bulk, supplied with both an existing role and name, by: ${interaction.user.id}`,
 					});
 				}
-				await Data.models.Rank.create(
+				let roleGroup: RoleGroup | null = null;
+				if (requiredRoleGroupName) {
+					roleGroup = await Data.models.RoleGroup.findOne({
+						where: { guildId: guild.id, name: requiredRoleGroupName },
+						transaction,
+					});
+					if (!roleGroup) {
+						await reportErrorToUser(
+							interaction,
+							constructError([ErrorReplies.RoleGroupNotFound], requiredRoleGroupName),
+							true,
+						);
+						throw new Errors.HandledError('Role group not found');
+					}
+				}
+				const newRank = await Data.models.Rank.create(
 					{
 						guildId: guild.id,
 						name: name ?? role.name,
@@ -278,11 +319,13 @@ export default async (interaction: ChatInputCommandInteraction, args: typeof com
 						roleId: role.id,
 						stackable,
 						showInRanking,
+						requiredRolesType: requiredRolesType ?? undefined,
 					},
 					{
 						transaction,
 					},
 				);
+				newRank.setRequiredRoles(roleGroup ?? undefined, { transaction });
 				replyStr += `${roleMention(role.id)}: \`${rank.points}\` points, ${rank.limit !== -1 ? `limit: \`${rank.limit}\` users` : 'no limit'}${stackable ? ' (stacking)' : ''}\n`;
 			}
 			const minPointReq = Math.min(...json.map((rank) => rank.points));

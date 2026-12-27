@@ -1,4 +1,4 @@
-// AUTO-GENERATED ON MON, 08 JUN 2026 11:41:49 GMT WITH 14 TOP-LEVEL COMMANDS AND DERIVED FROM src/commands; SOURCE OF TRUTH
+// AUTO-GENERATED ON SUN, 27 DEC 2026 15:38:18 GMT WITH 14 TOP-LEVEL COMMANDS AND DERIVED FROM src/commands; SOURCE OF TRUTH
 
 import type { CommandConstruct } from "./types/commandTypes.js";
 
@@ -320,6 +320,24 @@ ranking: {
         "type": "role",
         "required": false
       },
+      "required_roles": {
+        "type": "string",
+        "required": false
+      },
+      "required_roles_type": {
+        "required": false,
+        "choices": [
+          {
+            "name": "All required roles",
+            "value": "all"
+          },
+          {
+            "name": "Any required role",
+            "value": "any"
+          }
+        ],
+        "type": "string"
+      },
       "limit": {
         "type": "integer",
         "required": false
@@ -367,6 +385,24 @@ ranking: {
       "stackable": {
         "type": "boolean",
         "required": false
+      },
+      "required_roles": {
+        "type": "string",
+        "required": false
+      },
+      "required_roles_type": {
+        "required": false,
+        "choices": [
+          {
+            "name": "All required roles",
+            "value": "all"
+          },
+          {
+            "name": "Any required role",
+            "value": "any"
+          }
+        ],
+        "type": "string"
       }
     },
     "remove": {
